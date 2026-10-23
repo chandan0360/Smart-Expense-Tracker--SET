@@ -121,7 +121,6 @@
     {% endif %}
   </section>
 
-
   <!-- ATM / Cash Withdrawal Spending Tracking Alert -->
   {% if metrics.atm_cash_count and metrics.atm_cash_count > 0 %}
   <section class="atm-alert-banner">
@@ -466,10 +465,16 @@
       return;
     }
     window.speechSynthesis.cancel();
-    currentUtterance = new SpeechSynthesisUtterance(clean);
+
+    // Natural human breath pauses: inserting pause breaks after full stops and commas
+    const speechFriendly = clean
+      .replace(/([.!?])\s+/g, "$1 ... ")
+      .replace(/([,;:])\s+/g, "$1, ");
+
+    currentUtterance = new SpeechSynthesisUtterance(speechFriendly);
     currentUtterance.lang = "en-IN";
-    currentUtterance.rate = 1.0;
-    currentUtterance.pitch = 1.02;
+    currentUtterance.rate = 0.90; // Articulate, human conversational pace
+    currentUtterance.pitch = 1.0; // Natural warm tone
     const voice = pickSpeechVoice();
     if (voice) currentUtterance.voice = voice;
     currentUtterance.onend = onSetFinishedSpeaking;
@@ -479,7 +484,13 @@
 
   async function speakText(text, force = false) {
     if (!voiceOutputEnabled && !force) return;
-    const clean = (text || "").replace(/<[^>]*>/g, " ").replace(/[*_#`]/g, "").replace(/₹/g, "rupees ").replace(/\s+/g, " ").trim();
+    let clean = (text || "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/[*_#`~]/g, "")
+      .replace(/₹\s*([0-9,]+(?:\.[0-9]+)?)/g, "$1 Rupees")
+      .replace(/₹/g, " Rupees ")
+      .replace(/\s+/g, " ")
+      .trim();
     if (!clean) return;
 
     stopAllAudio();

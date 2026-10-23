@@ -124,13 +124,32 @@ def _speak_text(reply: str) -> str:
     text = re.sub(r"[*_`#~]", "", text)
     # Strip emojis and graphical symbols for smooth speech
     text = re.sub(r"[\U00010000-\U0010ffff]|[\u2600-\u27bf]|[\u2300-\u23ff]", " ", text)
+    text = re.sub(r"[•⚠️✅🤝💼🏛️📈👥💳🏷️📊🔍📋📅🗓️💰🏦📄🔗👋💸🍕🚀😄🟢💡]", " ", text)
+
+    # Currency pronunciation (₹50,000 -> 50,000 Rupees)
+    text = re.sub(r"₹\s*([0-9,]+(?:\.[0-9]+)?)", r"\1 Rupees", text)
     text = text.replace("₹", " Rupees ")
+    text = re.sub(r"\bRs\.?\s*([0-9,]+)", r"\1 Rupees", text, flags=re.I)
     text = re.sub(r"\bRs\.?\b", " Rupees ", text, flags=re.I)
     text = re.sub(r"\bINR\b", " Rupees ", text, flags=re.I)
+
+    # Financial & Banking Vocabulary Expansion
+    text = re.sub(r"\bDR\b|\bDr\.\b", "Debit", text)
+    text = re.sub(r"\bCR\b|\bCr\.\b", "Credit", text)
+    text = re.sub(r"\bbal\b|\bbal\.\b", "balance", text, flags=re.I)
+    text = re.sub(r"\bacc\b|\bacct\b|\ba/c\b", "account", text, flags=re.I)
+    text = re.sub(r"\btxns\b", "transactions", text, flags=re.I)
+    text = re.sub(r"\btxn\b", "transaction", text, flags=re.I)
+    text = re.sub(r"\bapprox\b|\bapprox\.\b", "approximately", text, flags=re.I)
+    text = re.sub(r"\be\.g\.\b|\beg\b", "for example", text, flags=re.I)
+    text = re.sub(r"\bi\.e\.\b", "that is", text, flags=re.I)
+    text = re.sub(r"\bvs\b|\bvs\.\b", "versus", text, flags=re.I)
+    text = re.sub(r"\bwdl\b", "withdrawal", text, flags=re.I)
+    text = re.sub(r"\bdep\b", "deposit", text, flags=re.I)
+    text = re.sub(r"\bchq\b", "cheque", text, flags=re.I)
+    text = re.sub(r"\bamt\b", "amount", text, flags=re.I)
     text = re.sub(r"\bSET\b", "Set", text)
     text = re.sub(r"\bUPI\b", "U P I", text, flags=re.I)
-    text = re.sub(r"\bDR\b", "Debit", text)
-    text = re.sub(r"\bCR\b", "Credit", text)
     text = re.sub(r"\bATM\b", "A T M", text, flags=re.I)
     text = re.sub(r"\bIMPS\b", "I M P S", text, flags=re.I)
     text = re.sub(r"\bNEFT\b", "N E F T", text, flags=re.I)
@@ -139,7 +158,13 @@ def _speak_text(reply: str) -> str:
     text = re.sub(r"\bGST\b", "G S T", text, flags=re.I)
     text = re.sub(r"\bTDS\b", "T D S", text, flags=re.I)
     text = re.sub(r"\bFD\b", "Fixed Deposit", text, flags=re.I)
-    text = re.sub(r"[•⚠️✅🤝💼🏛️📈👥💳🏷️📊🔍📋📅🗓️💰🏦📄🔗]", " ", text)
+    text = re.sub(r"\bHDFC\b", "H D F C", text, flags=re.I)
+    text = re.sub(r"\bICICI\b", "I C I C I", text, flags=re.I)
+    text = re.sub(r"\bSBI\b", "S B I", text, flags=re.I)
+    text = re.sub(r"\bPNB\b", "P N B", text, flags=re.I)
+    text = re.sub(r"\bMoM\b", "month on month", text, flags=re.I)
+    text = re.sub(r"\bYoY\b", "year on year", text, flags=re.I)
+    text = re.sub(r"\bFY\b", "Financial Year", text, flags=re.I)
 
     lines = [line.strip() for line in text.split("\n") if line.strip()]
     spoken_parts = []
@@ -161,13 +186,15 @@ def _speak_text(reply: str) -> str:
             spoken_parts.append(f"That includes {bullet_items[0]}, and {bullet_items[1]}.")
         else:
             spoken_parts.append(
-                f"Top ones include {bullet_items[0]}, and {bullet_items[1]}, with {len(bullet_items) - 2} more on your screen."
+                f"Top items include {bullet_items[0]}, and {bullet_items[1]}, with {len(bullet_items) - 2} more on your screen."
             )
 
     combined = " ".join(spoken_parts)
+    # Ensure clear spacing after sentences
+    combined = re.sub(r"([.!?])\s*", r"\1 ", combined)
     combined = re.sub(r"\s+", " ", combined).strip()
 
-    # Keep speech concise and pleasant (approx 2-3 sentences, <420 chars)
+    # Keep speech concise, articulate and pleasant (approx 2-3 sentences, <420 chars)
     if len(combined) > 420:
         sentences = re.split(r"(?<=[.!?])\s+", combined)
         trimmed = []
@@ -538,7 +565,13 @@ def _compose_ledger_answer(
     state: dict,
     rag_results: list[dict] | None = None,
 ) -> str:
+    user_name = (
+        user.first_name
+        if (user and hasattr(user, "first_name") and user.first_name)
+        else (user.username if user else "")
+    )
     name = _call_name(user)
+    name_clause = name
     intent = state.get("intent") or "open"
     scoped = _filter_txns(txns, state)
     debit, credit, net = _totals(scoped)

@@ -362,8 +362,176 @@ def _tables_to_df(tables: list[list[list[str | None]]]) -> pd.DataFrame | None:
     return best
 
 
+def _extract_text_lines_to_df(text: str) -> pd.DataFrame | None:
+    """
+    Fallback parser for bank PDFs that have text streams without vector table gridlines.
+    Looks for line entries starting with a date and containing monetary values.
+    """
+    if not text or len(text.strip()) < 20:
+        return None
+
+    rows = []
+    # Dates: DD/MM/YYYY, DD-MM-YYYY, DD-Mon-YYYY, YYYY-MM-DD
+    date_pat = re.compile(
+        r"^(?P<date>\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}\s+[A-Za-z]{3}\s+\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b\s*(?P<rest>.*)$"
+    )
+    amt_pat = re.compile(r"(?:\d{1,3}(?:,\d{2,3})*|\d+)\.\d{2}")
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        m = date_pat.match(line)
+        if not m:
+            continue
+
+        date_str = m.group("date")
+        rest = m.group("rest").strip()
+        amts = amt_pat.findall(rest)
+        if not amts:
+            continue
+
+        desc = rest
+        for a in amts:
+            desc = desc.replace(a, "").strip()
+        desc = re.sub(r"\b(cr|dr|credit|debit)\b", "", desc, flags=re.I).strip()
+        if not desc:
+            desc = "Bank Transaction"
+
+        debit, credit, balance = "0.00", "0.00", None
+        if len(amts) >= 3:
+            debit = amts[-3]
+            credit = amts[-2]
+            balance = amts[-1]
+        elif len(amts) == 2:
+            amt1, amt2 = amts[0], amts[1]
+            if re.search(r"\b(cr|credit|deposit)\b", rest, re.I):
+                credit = amt1
+                balance = amt2
+            elif re.search(r"\b(dr|debit|withdrawal)\b", rest, re.I):
+                debit = amt1
+                balance = amt2
+            else:
+                debit = amt1
+                balance = amt2
+        elif len(amts) == 1:
+            amt = amts[0]
+            if re.search(r"\b(cr|credit|deposit)\b", rest, re.I):
+                credit = amt
+            else:
+                debit = amt
+
+        rows.append({
+            "Date": date_str,
+            "Description": desc,
+            "Debit": debit,
+            "Credit": credit,
+            "Balance": balance if balance is not None else "",
+        })
+
+    if len(rows) >= 1:
+        return pd.DataFrame(rows)
+    return None
+
+
+def _ocr_via_pytesseract(pdf_pages) -> pd.DataFrame | None:
+    """Attempt OCR using local Tesseract engine if available."""
+    try:
+        import pytesseract  # type: ignore
+    except ImportError:
+        return None
+
+    all_text = []
+    for page in pdf_pages[:5]:
+        try:
+            img = page.to_image(resolution=200).original
+            txt = pytesseract.image_to_string(img)
+            if txt:
+                all_text.append(txt)
+        except Exception:
+            continue
+    if all_text:
+        return _extract_text_lines_to_df("\n".join(all_text))
+    return None
+
+
+def _ocr_via_gemini(pdf_pages, api_key: str) -> pd.DataFrame | None:
+    """
+    Fallback OCR for scanned image/photo bank PDFs using Gemini Multimodal Vision API.
+    Converts PDF pages to JPEG images and sends to Gemini Flash for table extraction.
+    """
+    import base64
+    import json
+    import os
+    import urllib.request
+    from io import BytesIO
+
+    models = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-2.0-flash"]
+    all_dfs = []
+
+    for page in pdf_pages[:3]:
+        try:
+            p_img = page.to_image(resolution=200).original
+            buf = BytesIO()
+            p_img.save(buf, format="JPEG", quality=85)
+            b64_img = base64.b64encode(buf.getvalue()).decode("utf-8")
+
+            prompt = (
+                "You are an expert OCR bank statement data extractor. "
+                "Examine this bank statement page image and extract all transaction entries into clean CSV. "
+                "Output ONLY a valid CSV with this exact header on line 1: Date,Description,Debit,Credit,Balance. "
+                "Do not output markdown fences (no ```csv), no commentary, and no other text."
+            )
+            payload = {
+                "contents": [{
+                    "role": "user",
+                    "parts": [
+                        {"text": prompt},
+                        {
+                            "inlineData": {
+                                "mimeType": "image/jpeg",
+                                "data": b64_img,
+                            }
+                        }
+                    ]
+                }],
+                "generationConfig": {"temperature": 0.1, "maxOutputTokens": 2048}
+            }
+
+            for model in models:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=30) as resp:
+                        res = json.loads(resp.read().decode("utf-8"))
+                        text_resp = res.get("candidates", [])[0]["content"]["parts"][0]["text"].strip()
+                        text_resp = re.sub(r"^```[a-z]*\s*", "", text_resp)
+                        text_resp = re.sub(r"\s*```$", "", text_resp)
+                        df_page = pd.read_csv(io.StringIO(text_resp))
+                        if not df_page.empty and len(df_page.columns) >= 3:
+                            all_dfs.append(df_page)
+                            break
+                except Exception:
+                    continue
+        except Exception:
+            continue
+
+    if all_dfs:
+        return pd.concat(all_dfs, ignore_index=True)
+    return None
+
+
 def parse_pdf(path: Path, password: str | None = None) -> ParsedStatement:
+    import os
+    from django.conf import settings
+
     tables: list[list[list[str | None]]] = []
+    header_text = ""
     try:
         with pdfplumber.open(path, password=password) as pdf:
             header_text = _pdf_header_text(pdf)
@@ -379,10 +547,34 @@ def parse_pdf(path: Path, password: str | None = None) -> ParsedStatement:
         raise
 
     df = _tables_to_df(tables)
+
+    # Fallback 1: Text-based line parsing (e-statements with digital text streams but no table borders)
     if df is None or df.empty:
+        df = _extract_text_lines_to_df(header_text)
+
+    # Fallback 2: OCR Fallback for scanned / photo image PDFs
+    if df is None or df.empty:
+        with pdfplumber.open(path, password=password) as pdf:
+            # 2a. Check if local pytesseract is available
+            df = _ocr_via_pytesseract(pdf.pages)
+            # 2b. Check if Gemini Vision OCR is available
+            if df is None or df.empty:
+                gemini_key = getattr(settings, "GEMINI_API_KEY", "") or os.environ.get("GEMINI_API_KEY", "")
+                if gemini_key:
+                    df = _ocr_via_gemini(pdf.pages, gemini_key)
+
+    if df is None or df.empty:
+        is_scanned = len((header_text or "").strip()) < 30
+        if is_scanned:
+            raise StatementParseError(
+                "This PDF appears to be a scanned image or photo without digital text or tables. "
+                "To process scanned receipts or statements, provide a digital e-statement (PDF/CSV/Excel), "
+                "or configure GEMINI_API_KEY in your .env file to enable automatic AI Vision OCR extraction."
+            )
         raise StatementParseError(
             "No transaction table found in this PDF. Try CSV/Excel or a clearer statement scan."
         )
+
     return ParsedStatement(
         header_text=header_text or path.stem,
         transactions=dataframe_to_transactions(df),

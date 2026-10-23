@@ -81,6 +81,11 @@ class Transaction(models.Model):
     class Meta:
         ordering = ["txn_date", "id"]
         unique_together = ("user", "fingerprint")
+        indexes = [
+            models.Index(fields=["user", "txn_date"], name="txn_user_date_idx"),
+            models.Index(fields=["user", "category"], name="txn_user_cat_idx"),
+            models.Index(fields=["user", "account"], name="txn_user_acc_idx"),
+        ]
 
     @staticmethod
     def build_fingerprint(account_id, txn_date, description, debit, credit, is_manual=False):
