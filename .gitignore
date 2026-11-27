@@ -1,10 +1,67 @@
-.venv/
+# ==============================================================================
+# SET (Smart Expense Tracker) — Git Ignore Rules
+# ==============================================================================
+
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
+*$py.class
+*.so
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Django local database & static collections
 *.sqlite3
-media/uploads/
+db.sqlite3
 staticfiles/
+
+# User uploads & media (preserve directory via .gitkeep)
+media/uploads/*
+!media/uploads/.gitkeep
+
+# Sensitive environment variables & secrets
 .env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Application & Debug Logs (preserve directory via .gitkeep)
+logs/*
+!logs/.gitkeep
 *.log
+
+# Unit test, coverage & profiling artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+nosetests.xml
+coverage.xml
+
+# IDE & Editor Settings
+.idea/
+.vscode/
+*.swp
+*.swo
+*.sublime-project
+*.sublime-workspace
+
+# OS-specific files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
+desktop.ini
+*.bak
+*~
