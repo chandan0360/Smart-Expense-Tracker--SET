@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 520" width="100%" height="100%" style="background:#ffffff; font-family:'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;">
+  <defs>
+    <filter id="modalShadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#0f172a" flood-opacity="0.15"/>
+    </filter>
+  </defs>
+
+  <!-- Background overlay representing dashboard behind modal -->
+  <rect x="5" y="5" width="910" height="510" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+  
+  <!-- Active Modal Window -->
+  <g filter="url(#modalShadow)">
+    <rect x="110" y="30" width="700" height="460" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    
+    <!-- Modal Header -->
+    <rect x="110" y="30" width="700" height="56" rx="12" fill="#ffffff"/>
+    <text x="140" y="65" font-size="16" font-weight="bold" fill="#1e293b">Upload Bank Statements &amp; Ingest Ledgers</text>
+    <text x="770" y="65" font-size="18" fill="#94a3b8" cursor="pointer">×</text>
+    <line x1="110" y1="86" x2="810" y2="86" stroke="#f1f5f9" stroke-width="1.5"/>
+
+    <!-- Drag & Drop Zone -->
+    <rect x="140" y="105" width="640" height="135" rx="8" fill="#f8fafc" stroke="#6366f1" stroke-width="2" stroke-dasharray="6 6"/>
+    <circle cx="460" cy="145" r="20" fill="#e0e7ff"/>
+    <path d="M 452 150 L 460 140 L 468 150 M 460 140 L 460 156" stroke="#4f46e5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <text x="360" y="180" font-size="13" font-weight="bold" fill="#1e293b">Drag &amp; drop bank statements here</text>
+    <text x="330" y="198" font-size="11" fill="#64748b">Supports PDF (text &amp; scanned), CSV, Excel (.xlsx, .xls), and TXT formats</text>
+    <rect x="420" y="210" width="80" height="20" rx="4" fill="#4f46e5"/>
+    <text x="432" y="224" font-size="10" font-weight="bold" fill="#ffffff">Browse Files</text>
+
+    <!-- PDF Session Password Input Field -->
+    <text x="140" y="268" font-size="12" font-weight="bold" fill="#334155">Statement PDF Password (If Encrypted)</text>
+    <text x="360" y="268" font-size="10" fill="#64748b">Processed purely in-memory; never stored on disk</text>
+    <rect x="140" y="278" width="640" height="38" rx="6" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="155" y="302" font-size="13" fill="#64748b">••••••••••••</text>
+    <rect x="720" y="286" width="50" height="22" rx="4" fill="#f1f5f9"/>
+    <text x="732" y="301" font-size="10" fill="#475569">Unlock</text>
+
+    <!-- Real-time Processing Card with Progress & De-duplication Stats -->
+    <rect x="140" y="332" width="640" height="88" rx="8" fill="#f0fdf4" stroke="#86efac"/>
+    <circle cx="165" cy="355" r="12" fill="#22c55e"/>
+    <text x="160" y="360" font-size="12" font-weight="bold" fill="#ffffff">✓</text>
+    <text x="190" y="354" font-size="13" font-weight="bold" fill="#14532d">HDFC_Corporate_Account_Statement_Q3.pdf</text>
+    <rect x="685" y="342" width="80" height="20" rx="4" fill="#dcfce7"/>
+    <text x="696" y="356" font-size="10" font-weight="bold" fill="#15803d">100% Parsed</text>
+
+    <text x="190" y="380" font-size="11" fill="#166534">
+      • <tspan font-weight="bold">142 transactions</tspan> extracted successfully | <tspan font-weight="bold">12 duplicate rows skipped</tspan> via SHA-256 state fingerprinting
+    </text>
+    <text x="190" y="400" font-size="11" fill="#166534">
+      • Account: <tspan font-weight="bold">HDFC Bank (A/C: *******4921)</tspan> | Classification Confidence: <tspan font-weight="bold">97.8%</tspan>
+    </text>
+
+    <!-- Modal Footer Buttons -->
+    <rect x="585" y="438" width="85" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <text x="608" y="459" font-size="11" fill="#334155">Cancel</text>
+    <rect x="685" y="438" width="95" height="34" rx="6" fill="#4f46e5"/>
+    <text x="702" y="459" font-size="11" font-weight="bold" fill="#ffffff">View Ledger</text>
+  </g>
+</svg>

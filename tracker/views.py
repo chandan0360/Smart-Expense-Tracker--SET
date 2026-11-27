@@ -466,6 +466,18 @@ def tts_api_view(request):
             pass
 
     # 2. SET Articulate Neural edge_tts Engine with SSML breath pauses
+    import socket
+    def _can_connect_edge_tts():
+        try:
+            s = socket.create_connection(("speech.platform.bing.com", 443), timeout=0.8)
+            s.close()
+            return True
+        except Exception:
+            return False
+
+    if not _can_connect_edge_tts():
+        return JsonResponse({"status": "fallback", "message": "Edge-TTS network unreachable, using browser speech synthesis."}, status=200)
+
     try:
         # Build SSML with natural human breathing pauses at full stops & commas
         escaped_xml = xml.sax.saxutils.escape(clean_text)
@@ -499,21 +511,30 @@ def tts_api_view(request):
             except Exception:
                 pass
 
-            # 2b. Fluent plain text fallback with articulate -3% rate and +0Hz pitch
-            communicate = edge_tts.Communicate(clean_text, voice=voice_name, pitch="+0Hz", rate="-3%")
-            audio_stream = bytearray()
-            async for chunk in communicate.stream():
-                if chunk["type"] == "audio":
-                    audio_stream.extend(chunk["data"])
-            return bytes(audio_stream)
+            try:
+                # 2b. Fluent plain text fallback with articulate -3% rate and +0Hz pitch
+                communicate = edge_tts.Communicate(clean_text, voice=voice_name, pitch="+0Hz", rate="-3%")
+                audio_stream = bytearray()
+                async for chunk in communicate.stream():
+                    if chunk["type"] == "audio":
+                        audio_stream.extend(chunk["data"])
+                return bytes(audio_stream)
+            except Exception:
+                return b""
 
-        audio_bytes = asyncio.run(_synthesize())
-        if len(_TTS_AUDIO_CACHE) >= _MAX_TTS_CACHE_ENTRIES:
-            _TTS_AUDIO_CACHE.pop(next(iter(_TTS_AUDIO_CACHE)), None)
-        _TTS_AUDIO_CACHE[cache_key] = audio_bytes
-        return HttpResponse(audio_bytes, content_type="audio/mpeg")
+        async def _run_with_timeout():
+            return await asyncio.wait_for(_synthesize(), timeout=3.5)
+
+        audio_bytes = asyncio.run(_run_with_timeout())
+        if audio_bytes and len(audio_bytes) > 40:
+            if len(_TTS_AUDIO_CACHE) >= _MAX_TTS_CACHE_ENTRIES:
+                _TTS_AUDIO_CACHE.pop(next(iter(_TTS_AUDIO_CACHE)), None)
+            _TTS_AUDIO_CACHE[cache_key] = audio_bytes
+            return HttpResponse(audio_bytes, content_type="audio/mpeg")
+        else:
+            return JsonResponse({"status": "fallback", "message": "Using browser speech synthesis fallback."}, status=200)
     except Exception as exc:
-        return JsonResponse({"status": "error", "error": str(exc)}, status=500)
+        return JsonResponse({"status": "fallback", "error": str(exc)}, status=200)
 
 
 @login_required

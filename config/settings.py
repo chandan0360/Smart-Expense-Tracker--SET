@@ -127,8 +127,16 @@ if not DEBUG:
 # ------------------------------------------------------------------------------
 # Logging Architecture
 # ------------------------------------------------------------------------------
-LOGS_DIR = BASE_DIR / "logs"
-LOGS_DIR.mkdir(exist_ok=True)
+import tempfile
+
+try:
+    LOGS_DIR = BASE_DIR / "logs"
+    LOGS_DIR.mkdir(exist_ok=True)
+    with open(LOGS_DIR / "set_app.log", "a", encoding="utf-8") as _f:
+        pass
+except Exception:
+    LOGS_DIR = Path(tempfile.gettempdir()) / "set_logs"
+    LOGS_DIR.mkdir(exist_ok=True)
 
 LOGGING = {
     "version": 1,

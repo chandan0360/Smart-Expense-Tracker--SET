@@ -19,9 +19,16 @@ def postgres_config():
 
 
 def sqlite_config(base_dir: Path):
+    db_path = base_dir / "db.sqlite3"
+    try:
+        with open(db_path, "a") as _f:
+            pass
+    except Exception:
+        import tempfile
+        db_path = Path(tempfile.gettempdir()) / "set_db.sqlite3"
     return {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": base_dir / "db.sqlite3",
+        "NAME": db_path,
     }
 
 

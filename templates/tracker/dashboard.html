@@ -147,6 +147,10 @@
           <span id="voice-icon">🔊</span>
           <span id="voice-label">SET Voice: ON</span>
         </button>
+        <button type="button" class="voice-toggle-btn" onclick="resetChatConversation()" title="Reset conversation history" style="background:rgba(100,116,139,0.1); border-color:var(--border); color:var(--text-muted); cursor:pointer;">
+          <span>🔄</span>
+          <span>Reset</span>
+        </button>
         <span class="chat-model-badge" id="badge-text">SET Active</span>
       </div>
     </div>
@@ -395,11 +399,27 @@
   function onSetFinishedSpeaking() {
     stopAllAudio();
     if (conversationMode && !awaitingReply) {
-      setChatStatus("Your turn — SET is listening.");
-      startListening(true);
+      setChatStatus("Your turn — SET is listening. Speak naturally.");
+      setTimeout(() => {
+        if (conversationMode && !awaitingReply && !isListening) {
+          startListening(true);
+        }
+      }, 260);
     } else {
       setChatStatus("Conversation over this project's statements, accounts, and cashflow.");
     }
+  }
+
+  function resetChatConversation() {
+    endVoiceConversation();
+    const stream = document.getElementById("chat-stream");
+    if (stream) stream.innerHTML = "";
+    conversationHistory.length = 0;
+    dialogueState = null;
+    const intro = "Hey " + SET_USER_NAME + "! 👋 Chat reset. Ask me anything about your finances or tap the mic!";
+    conversationHistory.push({ role: "assistant", text: intro });
+    appendMessage("bot", formatMarkdown(intro), intro, false, intro);
+    setChatStatus("Conversation reset. Ask about this project's statements, accounts, and cashflow.");
   }
 
   function endVoiceConversation() {
@@ -459,12 +479,14 @@
     }
   }
 
+  let synthKeepAlive = null;
   function fallbackSpeak(clean) {
     if (!window.speechSynthesis) {
       onSetFinishedSpeaking();
       return;
     }
     window.speechSynthesis.cancel();
+    if (synthKeepAlive) clearInterval(synthKeepAlive);
 
     // Natural human breath pauses: inserting pause breaks after full stops and commas
     const speechFriendly = clean
@@ -473,12 +495,29 @@
 
     currentUtterance = new SpeechSynthesisUtterance(speechFriendly);
     currentUtterance.lang = "en-IN";
-    currentUtterance.rate = 0.90; // Articulate, human conversational pace
+    currentUtterance.rate = 0.92; // Articulate, human conversational pace
     currentUtterance.pitch = 1.0; // Natural warm tone
     const voice = pickSpeechVoice();
     if (voice) currentUtterance.voice = voice;
-    currentUtterance.onend = onSetFinishedSpeaking;
-    currentUtterance.onerror = onSetFinishedSpeaking;
+
+    currentUtterance.onend = () => {
+      if (synthKeepAlive) clearInterval(synthKeepAlive);
+      onSetFinishedSpeaking();
+    };
+    currentUtterance.onerror = (e) => {
+      if (synthKeepAlive) clearInterval(synthKeepAlive);
+      onSetFinishedSpeaking();
+    };
+
+    // Keepalive to guard against Chromium speech synthesis garbage-collection pause bug
+    synthKeepAlive = setInterval(() => {
+      if (!window.speechSynthesis || !window.speechSynthesis.speaking) {
+        clearInterval(synthKeepAlive);
+      } else {
+        window.speechSynthesis.resume();
+      }
+    }, 3500);
+
     window.speechSynthesis.speak(currentUtterance);
   }
 
@@ -509,25 +548,35 @@
       ? document.querySelector("[name=csrfmiddlewaretoken]").value
       : getCookie("csrftoken");
 
+    const controller = new AbortController();
+    const fetchTimeout = setTimeout(() => controller.abort(), 2800);
+
     try {
       const res = await fetch("{% url 'tts_api' %}", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
         body: JSON.stringify({ text: clean }),
+        signal: controller.signal,
       });
+      clearTimeout(fetchTimeout);
+
       if (res.ok) {
-        const audioBlob = await res.blob();
-        if (audioBlob && audioBlob.size > 40 && (audioBlob.type || "").indexOf("json") === -1) {
-          const audioUrl = URL.createObjectURL(audioBlob);
-          activeAudio = new Audio(audioUrl);
-          activeAudio.onended = onSetFinishedSpeaking;
-          activeAudio.onerror = () => fallbackSpeak(clean);
-          await activeAudio.play();
-          return;
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.includes("audio")) {
+          const audioBlob = await res.blob();
+          if (audioBlob && audioBlob.size > 80) {
+            const audioUrl = URL.createObjectURL(audioBlob);
+            activeAudio = new Audio(audioUrl);
+            activeAudio.onended = onSetFinishedSpeaking;
+            activeAudio.onerror = () => fallbackSpeak(clean);
+            await activeAudio.play().catch(() => fallbackSpeak(clean));
+            return;
+          }
         }
       }
     } catch (err) {
-      console.warn("SET neural voice unavailable, using browser speech:", err);
+      clearTimeout(fetchTimeout);
+      console.warn("SET neural voice unavailable, using browser speech fallback:", err);
     }
     fallbackSpeak(clean);
   }
@@ -536,11 +585,13 @@
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       if (!fromConversation) {
-        alert("Voice recognition needs Chrome, Edge, or Safari.");
+        alert("Voice recognition is supported in Google Chrome, Microsoft Edge, and Safari.");
       }
       return;
     }
     if (isListening) return;
+
+    stopRecognition();
 
     const micBtn = document.getElementById("mic-btn");
     const input = document.getElementById("chat-input");
@@ -551,8 +602,11 @@
     recognition.continuous = false;
     recognition.maxAlternatives = 1;
 
+    let didSubmit = false;
+
     recognition.onstart = () => {
       isListening = true;
+      didSubmit = false;
       if (micBtn) micBtn.classList.add("mic-listening");
       if (input) input.placeholder = "SET is listening, " + SET_USER_NAME + "…";
       setChatStatus("Listening — speak naturally, then pause.");
@@ -566,10 +620,14 @@
         if (e.results[i].isFinal) finalText += piece;
         else interim += piece;
       }
-      if (input) input.value = (finalText || interim).trim();
-      if (finalText) {
+      const captured = (finalText || interim).trim();
+      if (input && captured) input.value = captured;
+
+      if (finalText && finalText.trim()) {
         const spoken = finalText.trim();
+        didSubmit = true;
         isListening = false;
+        stopRecognition();
         if (/^(stop|stop talking|goodbye|bye|that's all|thats all)$/i.test(spoken)) {
           endVoiceConversation();
           sendQuery(spoken, true);
@@ -584,21 +642,38 @@
       if (micBtn) micBtn.classList.remove("mic-listening");
       if (ev && ev.error === "not-allowed") {
         conversationMode = false;
-        setChatStatus("Microphone permission is blocked. Allow the mic to talk with SET.");
+        setChatStatus("Microphone permission was denied. Please allow microphone access in your browser.");
+      } else if (ev && ev.error === "no-speech") {
+        if (!didSubmit && input && input.value.trim() && conversationMode) {
+          didSubmit = true;
+          sendQuery(input.value.trim(), true);
+          return;
+        }
+        setChatStatus("Didn't catch that. Tap the mic or type to chat with SET.");
+      } else if (ev && ev.error !== "aborted") {
+        setChatStatus("Voice input issue (" + (ev.error || "error") + "). Type or tap mic to retry.");
       }
     };
 
     recognition.onend = () => {
       isListening = false;
       if (micBtn) micBtn.classList.remove("mic-listening");
-      if (input && !conversationMode) input.placeholder = PLACEHOLDER_IDLE;
+      if (!didSubmit && input && input.value.trim() && conversationMode && !awaitingReply) {
+        didSubmit = true;
+        const spoken = input.value.trim();
+        sendQuery(spoken, true);
+      } else if (input && !conversationMode) {
+        input.placeholder = PLACEHOLDER_IDLE;
+      }
     };
 
-    try {
-      recognition.start();
-    } catch (e) {
-      isListening = false;
-    }
+    setTimeout(() => {
+      try {
+        if (!isListening && recognition) recognition.start();
+      } catch (e) {
+        isListening = false;
+      }
+    }, 120);
   }
 
   function toggleVoiceInput() {
